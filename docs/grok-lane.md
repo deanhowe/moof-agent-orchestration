@@ -5,8 +5,9 @@
 **Proposed role — read-only adviser.** Give Grok a narrow question about an
 issue or a patch. Let it identify missing requirements, propose an order of
 work or point to a likely defect. The local coordinator owns the queue and the
-lead owns the merge. This guide includes no Grok adapter and assumes no
-particular API, tool support or local model availability.
+lead owns the merge. The [generic command adapters](cli.md) can run a local bridge.
+A native Grok integration remains a proposal. No model API, tool capability or
+local inference option is assumed.
 
 ## Where Grok fits
 
@@ -68,7 +69,9 @@ and make the permitted content explicit for each issue.
 
 Imagine a follow-up to the [quick start](../README.md). The configuration now
 says three retries, but the loop counts attempts. The following example is
-synthetic. These JSON objects describe a possible adapter contract.
+synthetic. These JSON objects describe a possible exchange inside a Grok
+bridge. The bridge would still need to implement the [CLI protocol](cli.md)
+on its local side.
 
 **Approved request**
 

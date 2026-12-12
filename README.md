@@ -1,103 +1,88 @@
 # Moof Agent Orchestration
 
-**Give each coding agent a worktree. Give each issue one owner. Merge only the commit you checked.**
+**One Git worktree per agent. One owner per job. Merge only the commit you reviewed.**
 
-Claude, Codex, Cursor, Copilot and Kiro can work on the same repository without
-sharing an editor, a branch or a conversation. A local coordinator routes issues,
-checks capacity and keeps the evidence for each decision. The proposed
-[Grok lane](docs/grok-lane.md) adds triage, planning and a second read of a patch.
+`moof-agents` is a local scheduler for coding tools. It runs commands in
+parallel, keeps a durable SQLite queue, checks the changes each worker made
+and waits for your approval before updating the integration branch.
 
-This is a **design guide**. You can try the Git workflow by hand, then automate
-one step at a time with your own issue tracker and agent tools. The queue,
-credentials, working copies and merge decision stay under your control.
-A hosted model still receives the context you send it.
+The Go executable embeds SQLite. You supply Git and the tools you want to run.
+There is no server to provision and the demo needs no credentials.
+
+## Run it in a minute
+
+Build from this directory with Go 1.25 or newer and Git 2.31 or newer on
+macOS or Linux. A first build needs the Go modules listed in
+[go.mod](go.mod) in your module cache or available to your Go toolchain.
+
+```sh
+CGO_ENABLED=0 go build -trimpath -o bin/moof-agents .
+./bin/moof-agents demo
+```
+
+The demo creates a disposable repository and starts two deterministic local
+commands. A reader sees a retry limit of `2`. A writer changes it to `3` and
+commits in a second worktree. The scheduler checks the permitted path and
+file contents. The demo verifies that `main` still has `2`, approves that exact
+commit and checks the final value before removing its own temporary files.
+
+In your own project, **only the explicit `merge` command approves a change**.
+The scheduler never pushes. See the [CLI guide](docs/cli.md) to connect a
+command, run a queue and review a candidate.
+
+## How a job moves
 
 ```mermaid
 flowchart TD
-    I["Issue with scope and acceptance checks"] --> R["Local router chooses a lane"]
-    R --> A{"Capacity, permissions and ownership verified?"}
-    A -->|No| H["Hold and record the reason"]
-    H -->|Fresh evidence| R
-    A -->|Yes| W["One agent in its own Git worktree"]
-    W --> C["Local commit or read-only findings"]
-    C --> V{"Lead checks the exact result"}
-    V -->|Needs work| I
-    V -->|Approved commit| M["Merge locally into main"]
-    V -->|Accepted findings| F["Attach findings to the issue"]
+    Q["Local issue queue in SQLite"] --> S["Scheduler picks a free lane"]
+    S --> A{"Capacity and permissions available?"}
+    A -->|No| W["Wait for fresh evidence"]
+    W --> S
+    A -->|Yes| C["Claim job and prepare its Git worktree"]
+    C --> D["Dispatcher launches a command adapter"]
+    D --> V{"Check process, changes and tests"}
+    V -->|Read result| R["Record findings"]
+    V -->|Uncertain| H["Hold for inspection"]
+    V -->|Writer passed| P["Lead reviews the commit"]
+    P -->|Exact ID approved| M["Recheck and fast-forward locally"]
 ```
 
-A **lane** pairs a harness (the program that runs an agent) with a job and a
-set of permissions. A reviewer can read a candidate while another agent writes
-on a different branch. Only the lead updates the integration checkout.
+## Bring your own harness
 
-## Quick start — review a change locally
+A lane binds a name, executable, permissions and checks. Two adapters are
+included. `stdio` sends a plain prompt to a command. `json` sends a structured
+request and validates the job ID in the reply. You can connect a compatible
+CLI or a bridge for Claude, Codex, Cursor, Copilot, Kiro or Grok. The project
+does not ship vendor SDKs, credentials or six tested provider integrations.
+The [Grok lane](docs/grok-lane.md) is a design for triage and review.
 
-Try an issue small enough to check by eye. **Change the retry default from two
-to three. Only `retries.txt` may change.** You play the coordinator, a Codex
-writer and a Claude reviewer. The exercise needs no model account, network
-connection or agent software.
+**Use trusted commands and repositories.** A Git worktree separates working
+files. It does not stop a process reading other directories, using the network
+or changing shared Git references. Read mode checks the resulting Git state.
+For untrusted code, enforce isolation outside this program. A hosted provider
+can receive data from its own client.
 
-Run this block in a POSIX shell with Git 2.28 or newer, `mktemp` and `cmp`.
-It creates a disposable repository, gives it a local demo identity and prints
-its location. The three directories share one Git history.
+## Read the design
+
+| Topic | What it covers |
+| --- | --- |
+| [CLI and adapter contract](docs/cli.md) | Configuration, queue operations, checks and recovery |
+| [Git walkthrough](docs/git-walkthrough.md) | Try the same review pattern by hand, without building Go |
+| [Worktrees and routing](docs/worktrees-and-routing.md) | Ownership, leases and session recovery |
+| [Admission and guards](docs/admission-and-guards.md) | Load, credentials, capacity and the wider design |
+| [Grok lane](docs/grok-lane.md) | Proposed cloud handoff and local verification |
+
+## Development
 
 ```sh
-(
-  set -eu
-  lab=$(mktemp -d "${TMPDIR:-/tmp}/agent-demo.XXXXXXXX")
-  cd "$lab"
-  printf 'Demo directory is %s\n' "$PWD"
-  git init -q -b main lead
-  cd lead
-  git config --local user.name 'Demo Lead'
-  git config --local user.email 'lead@example.invalid'
-  printf '2\n' > retries.txt
-  git add -- retries.txt
-  git commit -qm 'Set the initial retry default'
-  git worktree add -b agents/codex ../codex main
-  git worktree add -b agents/claude ../claude main
-
-  # The writer changes only its own checkout.
-  printf '3\n' > ../codex/retries.txt
-  git -C ../codex add -- retries.txt
-  git -C ../codex commit -qm 'Allow three retries'
-  candidate=$(git -C ../codex rev-parse HEAD)
-
-  # The lead prepares the idle reviewer's checkout at that exact commit.
-  git -C ../claude merge --ff-only "$candidate"
-  git diff main "$candidate"
-  git diff --check main "$candidate"
-  test "$(git diff --name-only main "$candidate")" = retries.txt
-  printf '3\n' | cmp - ../claude/retries.txt
-  printf '2\n' | cmp - retries.txt
-
-  printf 'Type yes to merge the reviewed commit locally > '
-  read -r answer
-  if [ "$answer" = yes ]; then
-    git merge --ff-only "$candidate"
-  fi
-  git worktree list
-  cat retries.txt
-)
+go test ./...
+go vet ./...
 ```
 
-The diff should show one line changing from `2` to `3`. Before approval, the
-reviewer sees `3` while the lead still sees `2`. Type `yes` and the last line
-will be `3`. Press Enter to keep `main` at `2`. A failed check stops the block
-before the merge.
-
-## Put it to work
-
-| When you need to… | Start here |
-| --- | --- |
-| Assign an issue, keep agents separate and recover a lost session | [Worktrees and routing](docs/worktrees-and-routing.md) |
-| Decide when to start, what to grant and which result to merge | [Admission and guards](docs/admission-and-guards.md) |
-| Add a read-only adviser and control what crosses the cloud boundary | [Grok lane design](docs/grok-lane.md) |
-
-For a first live run, give one agent a read-only question with a known answer.
-Check its tool use, working directory and result before giving a writer its
-first issue. The demo above exercises Git isolation only.
+Tests run in temporary repositories using local commands. They do not need
+provider accounts. Keep credentials and personal details out of fixtures.
+See [contributing](CONTRIBUTING.md) for the checks expected with a change.
 
 ## License
 
-[MIT](LICENSE) © 2026 Dean Howe.
+[MIT](LICENSE)

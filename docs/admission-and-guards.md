@@ -2,6 +2,11 @@
 
 [Overview and quick start](../README.md) · [Worktrees and routing](worktrees-and-routing.md) · [Grok lane](grok-lane.md)
 
+This chapter describes the wider design. The [CLI reference](cli.md) lists
+the controls implemented in this build. The executable checks available
+memory, optional allowance receipts, worktree state and local command results.
+It does not probe a provider’s model identity or enforce a network sandbox.
+
 An idle lane can still be the wrong place to send work. Its allowance may have
 expired, its tools may be unavailable, or the last worker may still own its
 directory. **Admission** is the decision to start a particular attempt using

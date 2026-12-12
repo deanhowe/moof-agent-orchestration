@@ -2,13 +2,18 @@
 
 [Overview and quick start](../README.md) · [Admission and guards](admission-and-guards.md) · [Grok lane](grok-lane.md)
 
-An always-on coordinator keeps one conversation open per agent. A follow-up
-goes to the same session while it is healthy. Agents can stay available
-between jobs without holding a claim on the next issue.
+The scheduler can stay running between jobs. It launches a fresh command for
+each assignment. A harness that supports ongoing conversations can resume a
+session in its own bridge. The coordinator does not assume session continuity.
 
 Keep the brief and the latest verified result on the issue. If a session
 disappears, another worker can pick up from that record. Start a fresh
 conversation when the next job has different data permissions.
+
+With the [Go CLI](cli.md), the coordinator creates and manages lane directories
+inside Git’s private metadata directory. The manual examples below use sibling
+directories to show the underlying Git operations. Use them in a different
+checkout from the automated lanes to avoid competing for branch names.
 
 ## Give every writer a place to work
 
@@ -46,8 +51,8 @@ to the lead's checkout.
 
 ## Turn an issue into an assignment
 
-A local ticket or Markdown card is enough for a human dispatcher. Here is the
-[retry example](../README.md) with Cursor writing and Kiro reviewing.
+This YAML card is for a human dispatcher. The CLI uses its own JSON configuration and local queue. Here is the
+[manual retry example](git-walkthrough.md) with Cursor writing and Kiro reviewing.
 
 ```yaml
 issue: retry-default
